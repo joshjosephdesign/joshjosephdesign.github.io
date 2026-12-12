@@ -32,11 +32,12 @@ html,body{overscroll-behavior:none}
   filter:grayscale(1) blur(8px) contrast(.7) brightness(1.12);transition:opacity .9s ease-out}
 #ghost.wait{left:0!important;top:0!important;width:100%!important;height:100%!important;opacity:.38;filter:grayscale(1) blur(30px) contrast(.35) brightness(1.15);transition:opacity .6s}
 #ink{position:absolute;inset:0;mix-blend-mode:exclusion;color:#fff;pointer-events:none}
-#tools{position:absolute;z-index:1;top:calc(.85em + env(safe-area-inset-top,0px));right:max(1.1em,calc(env(safe-area-inset-right,0px) + .6em));display:flex;gap:.55em;font-size:1.1em;pointer-events:auto}
-#tools button{font:inherit;color:inherit;background:none;border:0;padding:.1em;cursor:pointer;opacity:.5;line-height:0}
+#tools{position:absolute;z-index:1;left:max(1.1em,calc(env(safe-area-inset-left,0px) + .6em));right:max(1.1em,calc(env(safe-area-inset-right,0px) + .6em));bottom:calc(.8em + env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:1fr auto 1fr;align-items:center;font-size:2.2em;pointer-events:none}
+#pauseB{grid-column:2}#rstB{grid-column:3;justify-self:end}
+#tools button{font:inherit;color:inherit;background:none;border:0;padding:.15em;cursor:pointer;opacity:.5;line-height:0;pointer-events:auto}
 #tools button:hover,#tools button:active,#tools button[aria-pressed=true]{opacity:1}
 #tools button:focus-visible{outline:1px dashed currentColor;outline-offset:3px}
-#tools svg{width:.9em;height:.9em;fill:none;stroke:currentColor;stroke-width:1.6;vertical-align:-.05em}
+#tools svg{width:.9em;height:.9em;fill:none;stroke:currentColor;stroke-width:1.3;vertical-align:-.05em}
 #tools .play,#pauseB[aria-pressed=true] .pause{display:none}
 #pauseB[aria-pressed=true] .play{display:inline}
 #app:not(.scanning) #rstB{display:none}
@@ -44,7 +45,7 @@ html,body{overscroll-behavior:none}
 #modes button{font:inherit;color:inherit;background:none;border:0;padding:.1em .05em;cursor:pointer;opacity:.5;text-decoration:none}
 #modes button[aria-pressed=true]{opacity:1;text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.16em}
 #modes button:focus-visible{outline:1px dashed currentColor;outline-offset:3px}
-#txt{position:absolute;inset:calc(3.1em + env(safe-area-inset-top,0px)) 0 0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;padding:3.1em max(1.6em,calc(env(safe-area-inset-right,0px) + 1em)) calc(3em + env(safe-area-inset-bottom,0px)) max(1.6em,calc(env(safe-area-inset-left,0px) + 1em));pointer-events:auto;user-select:text;-webkit-user-select:text}
+#txt{position:absolute;inset:calc(3.1em + env(safe-area-inset-top,0px)) 0 0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none;padding:3.1em max(1.6em,calc(env(safe-area-inset-right,0px) + 1em)) calc(5.5em + env(safe-area-inset-bottom,0px)) max(1.6em,calc(env(safe-area-inset-left,0px) + 1em));pointer-events:auto;user-select:text;-webkit-user-select:text}
 #txt::-webkit-scrollbar{display:none}
 #txt p{margin:0;max-width:min(30em,100%);white-space:pre-wrap;overflow-wrap:anywhere;hyphens:auto;-webkit-hyphens:auto}
 #txt p.hint{opacity:.6}
@@ -706,13 +707,14 @@ function setMode(scan){
   bScan.setAttribute('aria-pressed',scan);bSpot.setAttribute('aria-pressed',!scan);paintKey='';shown=null;
   document.getElementById('app').classList.toggle('scanning',scan);ghost.className='';}
 bScan.onclick=()=>setMode(true);
-function doReset(){gen++;MAP=null;mapKey='';mapQ=[];layerKey='';if(glV)glV.texKey='';lastPlaceT=lastFoundT=0;if(WK)WK.postMessage({type:'reset'});scanReset();out.textContent='';stEl.textContent='sweep the camera over the sheet';drawMap(null);
+function doReset(){gen++;MAP=null;frozenQ=null;mapKey='';mapQ=[];layerKey='';if(glV)glV.texKey='';lastPlaceT=lastFoundT=0;if(WK)WK.postMessage({type:'reset'});scanReset();out.textContent='';stEl.textContent='sweep the camera over the sheet';drawMap(null);
   MISS=0;lastT=0;paintKey='';shown=null;try{paint();feedback();}catch(e){}}
 document.getElementById('rstB').onclick=doReset;
 document.getElementById('rst').addEventListener('click',()=>{MISS=0;paintKey='';shown=null;});
 const pauseB=document.getElementById('pauseB');
 pauseB.onclick=()=>{PAUSED=!PAUSED;pauseB.setAttribute('aria-pressed',PAUSED);pauseB.setAttribute('aria-label',PAUSED?'Resume':'Pause');shown=null;
   // a paused camera still runs (and warms the phone): stop it, and start it again on resume
+  frozenQ=PAUSED&&MAP&&MAP.quad||null;paintKey='';   // paused: the view holds exactly where it was when tapped
   if(PAUSED){const id=curCamId();pauseB.dataset.cam=id;if(v.srcObject){v.srcObject.getTracks().forEach(t=>t.stop());v.srcObject=null;}}
   else start(pauseB.dataset.cam||'');};
 bSpot.onclick=()=>{const now=Date.now();spotTaps=spotTaps.filter(t=>now-t<1500);spotTaps.push(now);setMode(false);
@@ -813,7 +815,7 @@ const DARK='#3a3a3a';
 // screen. Drawn by WebGL (one textured quad, cells kept sharp), redrawn only when the map or the view changes.
 let layerKey='',layerC=null;
 const NOTYET=0x4a;   // sheet cells inside the read area that haven't been read yet
-let viewKey='',glV=null;
+let viewKey='',frozenQ=null,glV=null,lastVW=16,lastVH=9;
 function initGL(){
   const c=document.createElement('canvas'),gl=c.getContext('webgl',{alpha:true,premultipliedAlpha:false,antialias:true});if(!gl)return null;
   const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o;},pr=gl.createProgram();
@@ -835,16 +837,16 @@ function drawScan(){
   if(!WK){const k=SG?`${SG.frames}|${SG.y0},${SG.x0},${SG.y1},${SG.x1}`:'none';if(k!==mapKey){mapKey=k;MAP=mapSnapshot();}}   // no workers: read the page's own map
   const S=MAP,W=mC.width,H=mC.height,now=performance.now();
   // lost: glyphs are in view but recent frames haven't joined the map; the sheet then stays where it was last seen, dimmed
-  const lost=!!S&&lastFoundT-lastPlaceT>900&&now-lastFoundT<1500;
-  const vw=v.videoWidth||16,vh=v.videoHeight||9;
-  const key=S?`${S.frames}|${S.y0},${S.x0},${S.y1},${S.x1}|${S.quad&&S.quad.join()}|${W}x${H}|${vw}x${vh}|${lost}`:'none|'+W+'x'+H;
+  const lost=!PAUSED&&!!S&&lastFoundT-lastPlaceT>900&&now-lastFoundT<1500,quad=S&&(frozenQ||S.quad);
+  if(v.videoWidth){lastVW=v.videoWidth;lastVH=v.videoHeight;}const vw=lastVW,vh=lastVH;
+  const key=S?`${S.frames}|${S.y0},${S.x0},${S.y1},${S.x1}|${quad&&quad.join()}|${W}x${H}|${vw}x${vh}|${lost}`:'none|'+W+'x'+H;
   if(key===paintKey)return;paintKey=key;
-  mX.setTransform(1,0,0,1,0,0);mX.globalAlpha=1;mX.fillStyle=DARK;mX.fillRect(0,0,W,H);if(!S||!S.quad)return;
+  mX.setTransform(1,0,0,1,0,0);mX.globalAlpha=1;mX.fillStyle=DARK;mX.fillRect(0,0,W,H);if(!S||!quad)return;
   // the camera frame fills the screen edge to edge (cropped like a camera viewfinder)
   const sc=Math.max(W/vw,H/vh),ox=(W-vw*sc)/2,oy=(H-vh*sc)/2,scr=[[ox,oy],[ox+vw*sc,oy],[ox+vw*sc,oy+vh*sc],[ox,oy+vh*sc]];
-  let Hm=homog(S.quad,scr);if(!Hm)return;
+  let Hm=homog(quad,scr);if(!Hm)return;
   // keep the side of the camera's view in front (w>0): the homography is only fixed up to sign
-  {const c=S.quad.reduce((a,p)=>[a[0]+p[0]/4,a[1]+p[1]/4],[0,0]);if(Hm[6]*c[0]+Hm[7]*c[1]+1<0)Hm=Hm.map(x=>-x);}
+  {const c=quad.reduce((a,p)=>[a[0]+p[0]/4,a[1]+p[1]/4],[0,0]);if(Hm[6]*c[0]+Hm[7]*c[1]+1<0)Hm=Hm.map(x=>-x);}
   // what to draw: the map read so far, cut to the sheet's edges once they are known
   const E=S.E||{},y0=E.t!=null?Math.max(S.y0,E.t):S.y0,y1=E.b!=null?Math.min(S.y1,E.b):S.y1,x0=E.l!=null?Math.max(S.x0,E.l):S.x0,x1=E.r!=null?Math.min(S.x1,E.r):S.x1;
   if(y1<y0||x1<x0)return;
